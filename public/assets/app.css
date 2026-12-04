@@ -538,3 +538,7 @@ a.chip { text-decoration: none; }
 .invited h2 { margin-top: 0; }
 .invited p { margin: 0.4rem 0 0.9rem; }
 .invited .muted { margin: 0.6rem 0 0; }
+
+/* Verweis auf die Dachmarke */
+.site-foot { text-align: center; padding: 8px 1rem 24px; font-size: 0.85rem; }
+.site-foot a { color: var(--muted, inherit); }
