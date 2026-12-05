@@ -542,3 +542,6 @@ a.chip { text-decoration: none; }
 /* Verweis auf die Dachmarke */
 .site-foot { text-align: center; padding: 8px 1rem 24px; font-size: 0.85rem; }
 .site-foot a { color: var(--muted, inherit); }
+.groups { margin: 1rem 0 0.5rem; }
+.groups h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.groups > p { margin: 0 0 0.6rem; }
