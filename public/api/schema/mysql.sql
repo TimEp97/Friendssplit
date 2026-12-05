@@ -184,6 +184,7 @@ CREATE TABLE IF NOT EXISTS fs_invites (
   expires_at DATETIME     NOT NULL,
   max_uses   INT          NOT NULL DEFAULT 1,
   uses       INT          NOT NULL DEFAULT 0,
+  kind       VARCHAR(10)  NOT NULL DEFAULT 'single',
   PRIMARY KEY (code),
   KEY idx_invites_creator (created_by)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

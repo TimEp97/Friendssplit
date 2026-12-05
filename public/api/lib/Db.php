@@ -31,7 +31,7 @@ final class Db
     }
 
     /** Stand des Datenbankschemas. Erhöhen, wenn sich schema/*.sql ändert. */
-    public const SCHEMA_VERSION = 4;
+    public const SCHEMA_VERSION = 5;
 
     /**
      * Legt fehlende Tabellen an und rüstet Spalten nach. Prüft zuerst die gespeicherte
@@ -67,6 +67,12 @@ final class Db
         }
         if (!self::hasColumn($pdo, 'fs_persons', 'paypal_me')) {
             $pdo->exec('ALTER TABLE fs_persons ADD COLUMN paypal_me ' . (self::driver($pdo) === 'sqlite' ? 'TEXT' : 'VARCHAR(40)') . ' NULL');
+        }
+        // Art der Einladung (Schema 5): personal = eigener Dauerlink, group = Gruppenlink ohne Limit, single = einmalig
+        if (!self::hasColumn($pdo, 'fs_invites', 'kind')) {
+            $pdo->exec("ALTER TABLE fs_invites ADD COLUMN kind VARCHAR(10) NOT NULL DEFAULT 'single'");
+            $pdo->exec("UPDATE fs_invites SET kind = 'personal' WHERE expires_at >= '9999-01-01 00:00:00'");
+            $pdo->exec("UPDATE fs_invites SET kind = 'group' WHERE kind = 'single' AND max_uses > 1");
         }
         // PayPal per E-Mail-Adresse (Schema 4)
         $emailType = self::driver($pdo) === 'sqlite' ? 'TEXT' : 'VARCHAR(190)';

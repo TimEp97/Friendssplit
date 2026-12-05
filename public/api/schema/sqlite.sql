@@ -142,7 +142,8 @@ CREATE TABLE IF NOT EXISTS fs_invites (
   created_at TEXT    NOT NULL,
   expires_at TEXT    NOT NULL,
   max_uses   INTEGER NOT NULL DEFAULT 1,
-  uses       INTEGER NOT NULL DEFAULT 0
+  uses       INTEGER NOT NULL DEFAULT 0,
+  kind       TEXT    NOT NULL DEFAULT 'single'
 );
 
 CREATE TABLE IF NOT EXISTS fs_invite_uses (
