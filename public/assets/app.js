@@ -767,6 +767,7 @@ function viewRegister() {
   return html`
     ${authHead('Konto erstellen', 'Mit deinem Konto siehst du alle deine Events auf jedem Gerät und kannst Freunde direkt dazuholen.')}
     ${info?.valid && info.event ? html`<div class="banner banner--pos" role="status"><span>${info.from ? html`<strong>${info.from}</strong> lädt dich` : 'Du bist'} zum Event <strong>„${info.event}“</strong> ${info.from ? 'ein' : 'eingeladen'}. Leg dein Konto an – danach bist du direkt im Event und wählst deinen Namen.</span></div>`
+      : info?.valid && info.group_name ? html`<div class="banner banner--pos" role="status"><span>Du wurdest in die Gruppe <strong>„${info.group_name}“</strong> von <strong>${info.from}</strong> eingeladen. Leg dein Konto an – danach seid ihr als Freunde verbunden.</span></div>`
       : info?.valid ? html`<div class="banner banner--pos" role="status"><span><strong>${info.from}</strong> ${info.group ? 'lädt eure Gruppe' : 'lädt dich'} zu FriendSplit ein. Danach könnt ihr euch als Freunde verbinden.</span></div>` : ''}
     ${info && !info.valid ? html`<div class="banner banner--warn" role="status"><span>Diese Einladung ist schon benutzt, voll oder abgelaufen. Bitte um einen neuen Link.</span></div>` : ''}
     <form id="register-form" class="form card" novalidate>
@@ -993,19 +994,37 @@ function viewFriends() {
           <button class="linkish" data-action="invite-renew">Neuen Link erzeugen</button></p>
       </div>` : html`<p class="muted small"><span class="spinner" aria-hidden="true"></span> Link wird geladen …</p>`}
 
+      <div class="groups">
+        <h3>Gruppenlinks</h3>
+        <p class="muted small">Für eine WhatsApp-Gruppe, den Verein oder die WG: läuft nie ab, gilt für beliebig viele Personen und darf weitergeleitet werden – auch Freunde von Freunden kommen damit rein. Du siehst, wer über welche Gruppe gekommen ist.</p>
+        <form id="group-form" class="inline-form" novalidate>
+          <div class="field field--grow"><label for="f-group-name">Name der Gruppe</label>
+            <input id="f-group-name" name="note" maxlength="100" placeholder="z. B. Skigruppe oder Stammtisch"></div>
+          <button class="btn btn--primary" type="submit">${icon('plus')} Gruppenlink erstellen</button>
+        </form>
+        ${groupInvites().length ? html`<ul class="list invites">${groupInvites().map((i) => html`
+          <li class="invite">
+            <div><strong>${i.note}</strong> <code>${i.code}</code>
+              <p class="muted small">läuft nicht ab · ${i.uses ? `${plural(i.uses, 'Person', 'Personen')} beigetreten: ${joinNames(i.members)}` : 'noch niemand beigetreten'}</p></div>
+            <div class="row">
+              <button class="btn btn--small btn--primary" data-action="invite-share" data-link="${i.link}" data-group="${i.note}">${icon('share')} Teilen</button>
+              <button class="btn btn--small" data-action="invite-copy" data-link="${i.link}">${icon('copy')} Kopieren</button>
+              <button class="btn-icon btn-icon--danger" data-action="invite-delete" data-code="${i.code}" data-name="${i.note}" aria-label="Gruppenlink ${i.note} löschen" title="Löschen">${icon('trash')}</button>
+            </div></li>`)}</ul>` : ''}
+      </div>
+
       <details class="account-box">
-        <summary>Link nur für eine Person oder Gruppe (14 Tage)</summary>
+        <summary>Einmal-Link für eine einzelne Person (14 Tage)</summary>
         <form id="invite-form" class="inline-form" novalidate>
           <div class="field field--grow"><label for="f-invite-note">Für wen? <span class="opt">(optional)</span></label>
-            <input id="f-invite-note" name="note" maxlength="100" placeholder="z. B. Sam oder WG"></div>
-          <label class="check"><input type="checkbox" name="group"> Gruppenlink (bis 30 Personen)</label>
+            <input id="f-invite-note" name="note" maxlength="100" placeholder="z. B. Sam"></div>
           <button class="btn btn--primary" type="submit">${icon('plus')} Link erstellen</button>
         </form>
       </details>
-      ${temporaryInvites().length ? html`<ul class="list invites">${temporaryInvites().map((i) => html`
+      ${singleInvites().length ? html`<ul class="list invites">${singleInvites().map((i) => html`
         <li class="invite ${i.open ? '' : 'invite--used'}">
-          <div><strong>${i.note || (i.group ? 'Gruppenlink' : 'Einladung')}</strong> <code>${i.code}</code>
-            <p class="muted small">${i.open ? `${i.group ? `${i.uses} von ${i.max_uses} genutzt · ` : ''}gültig bis ${formatDate(i.expires_at.slice(0, 10))}` : 'verbraucht oder abgelaufen'}${i.members.length ? ` · ${joinNames(i.members)}` : ''}</p></div>
+          <div><strong>${i.note || 'Einladung'}</strong> <code>${i.code}</code>
+            <p class="muted small">${i.open ? `gültig bis ${formatDate(i.expires_at.slice(0, 10))}` : 'verbraucht oder abgelaufen'}${i.members.length ? ` · ${joinNames(i.members)}` : ''}</p></div>
           <div class="row">
             ${i.open ? html`<button class="btn btn--small" data-action="invite-share" data-link="${i.link}">${icon('share')} Teilen</button>` : ''}
             <button class="btn-icon btn-icon--danger" data-action="invite-delete" data-code="${i.code}" aria-label="Einladung ${i.code} löschen" title="Löschen">${icon('trash')}</button>
@@ -1021,7 +1040,8 @@ function viewFriends() {
 }
 
 /** Einladungen mit Ablaufdatum (der Dauerlink steht separat oben). */
-const temporaryInvites = () => (S.invites ?? []).filter((i) => !i.permanent);
+const groupInvites = () => (S.invites ?? []).filter((i) => i.kind === 'group');
+const singleInvites = () => (S.invites ?? []).filter((i) => i.kind !== 'group' && !i.permanent);
 
 function searchResults(statusLabel = { friend: '✓ Freunde', outgoing: 'Angefragt', incoming: 'Fragt dich an' }) {
   const { q, results } = S.search;
@@ -1786,7 +1806,10 @@ const actions = {
   'invite-share': async (el) => {
     const url = el.dataset.link;
     if (navigator.share) {
-      try { await navigator.share({ title: 'FriendSplit', text: `${S.user.name} lädt dich zu FriendSplit ein – damit teilen wir unsere Ausgaben:`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      const text = el.dataset.group
+        ? `Komm in unsere Gruppe „${el.dataset.group}“ bei FriendSplit – damit teilen wir unsere Ausgaben. Du darfst den Link gern weiterschicken:`
+        : `${S.user.name} lädt dich zu FriendSplit ein – damit teilen wir unsere Ausgaben:`;
+      try { await navigator.share({ title: 'FriendSplit', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
     copyText(url, 'Einladungslink kopiert');
   },
@@ -1851,6 +1874,7 @@ const actions = {
     } catch (error) { toast(error.message, 'error'); }
   },
   'invite-delete': async (el) => {
+    if (el.dataset.name && !await confirmDialog({ title: `Gruppenlink „${el.dataset.name}“ löschen?`, text: 'Der Link funktioniert danach nicht mehr – auch nicht für Leute, denen er weitergeleitet wurde. Wer schon registriert ist, bleibt es.', confirm: 'Löschen', danger: true })) return;
     try {
       S.invites = (await api('invite_delete', { body: { code: el.dataset.code } })).invites;
       render();
@@ -2073,10 +2097,27 @@ const forms = {
     const button = form.querySelector('[type="submit"]');
     setBusy(button, true, 'Erstellt …');
     try {
-      const result = await api('invite_create', { body: { note: form.elements.note.value.trim(), group: form.elements.group.checked } });
+      const result = await api('invite_create', { body: { note: form.elements.note.value.trim(), group: false } });
       S.invites = result.invites;
       render();
       await actions['invite-share']({ dataset: { link: result.invite.link } });
+    } catch (error) {
+      setBusy(button, false);
+      toast(error.message, 'error');
+    }
+  },
+
+  'group-form': async (form) => {
+    const name = form.elements.note.value.trim();
+    if (!name) { toast('Gib der Gruppe einen Namen, z. B. „Skigruppe“.', 'error'); form.elements.note.focus(); return; }
+    const button = form.querySelector('[type="submit"]');
+    setBusy(button, true, 'Erstellt …');
+    try {
+      const result = await api('invite_create', { body: { note: name, group: true } });
+      S.invites = result.invites;
+      render();
+      toast(`Gruppenlink „${result.invite.note}“ erstellt`);
+      await actions['invite-share']({ dataset: { link: result.invite.link, group: result.invite.note } });
     } catch (error) {
       setBusy(button, false);
       toast(error.message, 'error');

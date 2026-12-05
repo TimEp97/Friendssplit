@@ -222,7 +222,7 @@ test('Registrieren nur mit Einladung, Code per E-Mail', function () {
     $r = call('invites');
     assertTrue(str_contains($r['body']['data']['invites'][0]['link'], 'https://example.test/friendsplit/#/registrieren/' . $invite));
     $info = call('invite_info&code=' . strtolower($invite), null, null, null)['body']['data'];
-    assertSame(['valid' => true, 'from' => 'Alex', 'group' => false], $info);
+    assertSame(['valid' => true, 'from' => 'Alex', 'group' => false, 'group_name' => null], $info);
 
     // Name schon vergeben (Groß-/Kleinschreibung egal)
     $r = call('register', ['invite' => $invite, 'name' => 'alex', 'email' => 'sam@example.test', 'password' => 'geheim-Sam-123'], null, 'Sam');
@@ -338,18 +338,29 @@ test('Freunde: suchen, anfragen, annehmen, entfernen', function () {
     befriend('Alex', 'Mathis');
 });
 
-test('Gruppen-Einladung für mehrere Personen', function () {
-    $code = invite('Sam', true);
+test('Gruppenlink: kein Ablauf, kein Limit, darf weitergeleitet werden', function () {
+    $r = call('invite_create', ['note' => 'Skigruppe', 'group' => true], null, 'Sam');
+    $invite = $r['body']['data']['invite'];
+    assertSame(['group', true, null, 'Skigruppe'], [$invite['kind'], $invite['unlimited'], $invite['expires_at'], $invite['note']]);
+    $code = $invite['code'];
     $info = call('invite_info&code=' . $code, null, null, null)['body']['data'];
-    assertSame(['valid' => true, 'from' => 'Sam', 'group' => true], $info);
-    foreach (['Gina', 'Hugo'] as $name) {
+    assertSame(['valid' => true, 'from' => 'Sam', 'group' => true, 'group_name' => 'Skigruppe'], $info);
+    // Gina und Hugo melden sich an, Hugo leitet den Link an Ivo weiter – alle über denselben Link
+    foreach (['Gina', 'Hugo', 'Ivo'] as $name) {
         $r = call('register', ['invite' => $code, 'name' => $name, 'email' => emailOf($name), 'password' => "geheim-$name-123"], null, $name);
         assertSame(202, $r['status'], $name);
         call('verify_code', ['pending' => $r['body']['data']['pending'], 'code' => codeFrom(emailOf($name))], null, $name);
     }
-    $invite = call('invites', null, null, 'Sam')['body']['data']['invites'][0];
-    assertSame([2, 30, ['Gina', 'Hugo'], true], [$invite['uses'], $invite['max_uses'], $invite['members'], $invite['open']]);
-    assertSame(2, count(call('friends', null, null, 'Sam')['body']['data']['outgoing']));
+    $invite = array_values(array_filter(call('invites', null, null, 'Sam')['body']['data']['invites'], fn ($i) => $i['code'] === $code))[0];
+    assertSame([3, ['Gina', 'Hugo', 'Ivo'], true], [$invite['uses'], $invite['members'], $invite['open']]);
+    assertSame(3, count(call('friends', null, null, 'Sam')['body']['data']['outgoing']));
+    // Gruppenlinks zählen nicht gegen die 10 offenen Einmal-Links
+    for ($i = 0; $i < 10; $i++) {
+        assertSame(200, call('invite_create', ['note' => "Einzel $i"], null, 'Sam')['status']);
+    }
+    assertSame(409, call('invite_create', ['note' => 'zu viel'], null, 'Sam')['status']);
+    assertSame(200, call('invite_create', ['note' => 'Zweite Gruppe', 'group' => true], null, 'Sam')['status'], 'Gruppenlink geht trotzdem');
+    // Löschen macht ihn ungültig
     assertSame(200, call('invite_delete', ['code' => $code], null, 'Sam')['status']);
     assertSame(false, call('invite_info&code=' . $code, null, null, null)['body']['data']['valid']);
 });
@@ -358,7 +369,7 @@ test('Dauer-Einladungslink: ohne Ablauf, beliebig oft, neu erzeugbar', function 
     $first = call('invite_permanent', [], null, 'Gina')['body']['data']['invite'];
     assertSame([true, null, true], [$first['permanent'], $first['expires_at'], $first['open']]);
     assertSame($first['code'], call('invite_permanent', [], null, 'Gina')['body']['data']['invite']['code'], 'bleibt gleich');
-    assertSame(['valid' => true, 'from' => 'Gina', 'group' => false], call('invite_info&code=' . $first['code'], null, null, null)['body']['data']);
+    assertSame(['valid' => true, 'from' => 'Gina', 'group' => false, 'group_name' => null], call('invite_info&code=' . $first['code'], null, null, null)['body']['data']);
     foreach (['Ida', 'Jan', 'Kim'] as $name) {
         $r = call('register', ['invite' => $first['code'], 'name' => $name, 'email' => emailOf($name), 'password' => "geheim-$name-123"], null, $name);
         assertSame(202, $r['status'], $name);

@@ -4,8 +4,8 @@ declare(strict_types=1);
 /**
  * Einladungen, Freunde und Admin-Übersicht – im Stil der Reiseapp.
  *
- * - Einladungen: Jede angemeldete Person kann Links erzeugen (für eine Person oder als Gruppenlink
- *   für bis zu 30 Personen, 14 Tage gültig) und hat einen festen Dauerlink ohne Ablauf und ohne Limit. Wer sich damit registriert, bekommt automatisch eine
+ * - Einladungen: Jede angemeldete Person hat einen festen Dauerlink, kann benannte Gruppenlinks erzeugen
+ *   (laufen nicht ab, beliebig viele Personen, dürfen weitergeleitet werden) und Einmal-Links (14 Tage). Wer sich damit registriert, bekommt automatisch eine
  *   Freundschaftsanfrage der einladenden Person.
  * - Freunde: Suche nach Namen, Anfrage, Annehmen/Ablehnen/Entfernen. Freunde sehen nur Namen –
  *   nie die E-Mail-Adresse.
@@ -14,8 +14,8 @@ declare(strict_types=1);
 final class Social
 {
     private const INVITE_DAYS = 14;
-    private const GROUP_USES = 30;
     private const OPEN_INVITES = 10;
+    private const GROUP_LINKS = 20;
     private const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     /** Dauerlink: läuft nie ab und hat praktisch kein Limit (ohne eigene Spalte, damit kein Schema-Update nötig ist). */
     private const PERMANENT_EXPIRES = '9999-12-31 00:00:00';
@@ -45,7 +45,7 @@ final class Social
     {
         $this->auth->limit('invite_info:ip:' . ($_SERVER['REMOTE_ADDR'] ?? ''), 60, 900);
         $stmt = $this->db->prepare(
-            'SELECT i.max_uses, i.uses, i.expires_at, u.display_name, u.blocked FROM fs_invites i
+            'SELECT i.max_uses, i.uses, i.expires_at, i.kind, i.note, u.display_name, u.blocked FROM fs_invites i
              LEFT JOIN fs_users u ON u.id = i.created_by WHERE i.code = ?'
         );
         $stmt->execute([self::normalizeInviteCode($raw)]);
@@ -62,8 +62,8 @@ final class Social
                 return ['valid' => true, 'from' => $ev['display_name'], 'group' => true, 'event' => $ev['name']];
             }
         }
-        $permanent = $valid && $row['expires_at'] >= self::PERMANENT_EXPIRES;
-        return ['valid' => $valid, 'from' => $valid ? $row['display_name'] : null, 'group' => $valid && !$permanent && (int) $row['max_uses'] > 1];
+        $isGroup = $valid && ($row['kind'] ?? '') === 'group';
+        return ['valid' => $valid, 'from' => $valid ? $row['display_name'] : null, 'group' => $isGroup, 'group_name' => $isGroup ? $row['note'] : null];
     }
 
     /**
@@ -77,12 +77,15 @@ final class Social
         $names = $this->db->prepare('SELECT u.display_name FROM fs_invite_uses x JOIN fs_users u ON u.id = x.user_id WHERE x.code = ? ORDER BY x.used_at, u.username_key');
         return array_map(function ($r) use ($names) {
             $names->execute([$r['code']]);
+            $kind = $r['kind'] ?? 'single';
             $permanent = $r['expires_at'] >= self::PERMANENT_EXPIRES;
             return [
                 'code' => self::formatInviteCode($r['code']),
-                'permanent' => $permanent,
+                'kind' => $kind,
+                'permanent' => $kind === 'personal',
+                'unlimited' => $kind !== 'single' && (int) $r['max_uses'] >= self::PERMANENT_USES,
                 'note' => $r['note'],
-                'group' => (int) $r['max_uses'] > 1,
+                'group' => $kind === 'group',
                 'uses' => (int) $r['uses'],
                 'max_uses' => (int) $r['max_uses'],
                 'members' => $names->fetchAll(PDO::FETCH_COLUMN),
@@ -102,12 +105,21 @@ final class Social
     {
         $note = is_string($in['note'] ?? null) ? mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]/u', '', $in['note'])), 0, 100) : '';
         $group = ($in['group'] ?? false) === true;
-        $open = $this->db->prepare('SELECT COUNT(*) FROM fs_invites WHERE created_by = ? AND uses < max_uses AND expires_at > ? AND expires_at < ?');
-        $open->execute([$user['id'], Db::now(), self::PERMANENT_EXPIRES]);
+        if ($group) {
+            // Gruppenlink: läuft nie ab, beliebig viele Personen, darf weitergeleitet werden
+            $count = $this->db->prepare("SELECT COUNT(*) FROM fs_invites WHERE created_by = ? AND kind = 'group'");
+            $count->execute([$user['id']]);
+            if ((int) $count->fetchColumn() >= self::GROUP_LINKS) {
+                throw new ApiError(409, 'too_many_invites', 'Du hast schon ' . self::GROUP_LINKS . ' Gruppenlinks. Lösche einen alten, bevor du einen neuen erstellst.');
+            }
+            return $this->insertInvite($user, $note !== '' ? $note : 'Gruppenlink', self::PERMANENT_EXPIRES, self::PERMANENT_USES, 'group');
+        }
+        $open = $this->db->prepare("SELECT COUNT(*) FROM fs_invites WHERE created_by = ? AND kind = 'single' AND uses < max_uses AND expires_at > ?");
+        $open->execute([$user['id'], Db::now()]);
         if ((int) $open->fetchColumn() >= self::OPEN_INVITES) {
             throw new ApiError(409, 'too_many_invites', 'Du hast schon ' . self::OPEN_INVITES . ' offene Einladungen. Lösche eine alte, bevor du eine neue erstellst.');
         }
-        return $this->insertInvite($user, $note, gmdate('Y-m-d H:i:s', time() + self::INVITE_DAYS * 86400), $group ? self::GROUP_USES : 1);
+        return $this->insertInvite($user, $note, gmdate('Y-m-d H:i:s', time() + self::INVITE_DAYS * 86400), 1);
     }
 
     /**
@@ -118,32 +130,32 @@ final class Social
      */
     public function permanentInvite(array $user, bool $renew = false): array
     {
-        $find = $this->db->prepare('SELECT code FROM fs_invites WHERE created_by = ? AND expires_at >= ? ORDER BY created_at DESC');
-        $find->execute([$user['id'], self::PERMANENT_EXPIRES]);
+        $find = $this->db->prepare("SELECT code FROM fs_invites WHERE created_by = ? AND kind = 'personal' ORDER BY created_at DESC");
+        $find->execute([$user['id']]);
         $code = $find->fetchColumn();
         if ($code !== false && !$renew) {
             return $this->inviteByCode($user, (string) $code);
         }
         if ($code !== false) {
-            $this->db->prepare('DELETE FROM fs_invites WHERE created_by = ? AND expires_at >= ?')->execute([$user['id'], self::PERMANENT_EXPIRES]);
+            $this->db->prepare("DELETE FROM fs_invites WHERE created_by = ? AND kind = 'personal'")->execute([$user['id']]);
         }
-        return $this->insertInvite($user, '', self::PERMANENT_EXPIRES, self::PERMANENT_USES);
+        return $this->insertInvite($user, '', self::PERMANENT_EXPIRES, self::PERMANENT_USES, 'personal');
     }
 
     /**
      * @param array<string,mixed> $user
      * @return array<string,mixed>
      */
-    private function insertInvite(array $user, string $note, string $expiresAt, int $maxUses): array
+    private function insertInvite(array $user, string $note, string $expiresAt, int $maxUses, string $kind = 'single'): array
     {
-        $stmt = $this->db->prepare('INSERT INTO fs_invites (code, created_by, note, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?)');
+        $stmt = $this->db->prepare('INSERT INTO fs_invites (code, created_by, note, created_at, expires_at, max_uses, kind) VALUES (?, ?, ?, ?, ?, ?, ?)');
         for ($attempt = 0; ; $attempt++) {
             $code = '';
             for ($i = 0; $i < 12; $i++) {
                 $code .= self::CODE_ALPHABET[random_int(0, strlen(self::CODE_ALPHABET) - 1)];
             }
             try {
-                $stmt->execute([$code, $user['id'], $note, Db::now(), $expiresAt, $maxUses]);
+                $stmt->execute([$code, $user['id'], $note, Db::now(), $expiresAt, $maxUses, $kind]);
                 break;
             } catch (PDOException $e) {
                 if ($attempt >= 4) {
