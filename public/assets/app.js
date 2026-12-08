@@ -985,7 +985,8 @@ function viewFriends() {
         <p class="permalink__title"><strong>Dein Einladungslink</strong> · gilt dauerhaft, für beliebig viele Personen – ideal für eure WhatsApp-Gruppe</p>
         <code class="permalink__url">${S.permanentInvite.link}</code>
         <div class="row">
-          <button class="btn btn--primary" data-action="invite-share" data-link="${S.permanentInvite.link}">${icon('share')} Link teilen</button>
+          <button class="btn btn--whatsapp" data-action="invite-whatsapp" data-link="${S.permanentInvite.link}">${icon('whatsapp')} Per WhatsApp einladen</button>
+          <button class="btn" data-action="invite-share" data-link="${S.permanentInvite.link}">${icon('share')} Link teilen</button>
           <button class="btn" data-action="invite-copy" data-link="${S.permanentInvite.link}">${icon('copy')} Kopieren</button>
         </div>
         <p class="muted small">${S.permanentInvite.members.length
@@ -1007,7 +1008,8 @@ function viewFriends() {
             <div><strong>${i.note}</strong> <code>${i.code}</code>
               <p class="muted small">läuft nicht ab · ${i.uses ? `${plural(i.uses, 'Person', 'Personen')} beigetreten: ${joinNames(i.members)}` : 'noch niemand beigetreten'}</p></div>
             <div class="row">
-              <button class="btn btn--small btn--primary" data-action="invite-share" data-link="${i.link}" data-group="${i.note}">${icon('share')} Teilen</button>
+              <button class="btn btn--small btn--whatsapp" data-action="invite-whatsapp" data-link="${i.link}" data-group="${i.note}">${icon('whatsapp')} WhatsApp</button>
+              <button class="btn btn--small" data-action="invite-share" data-link="${i.link}" data-group="${i.note}">${icon('share')} Teilen</button>
               <button class="btn btn--small" data-action="invite-copy" data-link="${i.link}">${icon('copy')} Kopieren</button>
               <button class="btn-icon btn-icon--danger" data-action="invite-delete" data-code="${i.code}" data-name="${i.note}" aria-label="Gruppenlink ${i.note} löschen" title="Löschen">${icon('trash')}</button>
             </div></li>`)}</ul>` : ''}
@@ -1026,7 +1028,8 @@ function viewFriends() {
           <div><strong>${i.note || 'Einladung'}</strong> <code>${i.code}</code>
             <p class="muted small">${i.open ? `gültig bis ${formatDate(i.expires_at.slice(0, 10))}` : 'verbraucht oder abgelaufen'}${i.members.length ? ` · ${joinNames(i.members)}` : ''}</p></div>
           <div class="row">
-            ${i.open ? html`<button class="btn btn--small" data-action="invite-share" data-link="${i.link}">${icon('share')} Teilen</button>` : ''}
+            ${i.open ? html`<button class="btn btn--small btn--whatsapp" data-action="invite-whatsapp" data-link="${i.link}">${icon('whatsapp')} WhatsApp</button>
+            <button class="btn btn--small" data-action="invite-share" data-link="${i.link}">${icon('share')} Teilen</button>` : ''}
             <button class="btn-icon btn-icon--danger" data-action="invite-delete" data-code="${i.code}" aria-label="Einladung ${i.code} löschen" title="Löschen">${icon('trash')}</button>
           </div></li>`)}</ul>` : ''}
     </section>
@@ -1487,6 +1490,13 @@ function closingCard() {
     </section>`;
 }
 
+/** Einladungstext zum Teilen (Link teilen und WhatsApp). */
+function inviteText(group) {
+  return group
+    ? `Komm in unsere Gruppe „${group}“ bei FriendSplit – damit teilen wir unsere Ausgaben. Du darfst den Link gern weiterschicken:`
+    : `${S.user.name} lädt dich zu FriendSplit ein – damit teilen wir unsere Ausgaben:`;
+}
+
 /** Text für WhatsApp: Ergebnis, Zahlungen mit PayPal-Links und der Event-Link. */
 function whatsappText() {
   const { event, summary, participants } = S.data;
@@ -1806,12 +1816,14 @@ const actions = {
   'invite-share': async (el) => {
     const url = el.dataset.link;
     if (navigator.share) {
-      const text = el.dataset.group
-        ? `Komm in unsere Gruppe „${el.dataset.group}“ bei FriendSplit – damit teilen wir unsere Ausgaben. Du darfst den Link gern weiterschicken:`
-        : `${S.user.name} lädt dich zu FriendSplit ein – damit teilen wir unsere Ausgaben:`;
+      const text = inviteText(el.dataset.group);
       try { await navigator.share({ title: 'FriendSplit', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
     copyText(url, 'Einladungslink kopiert');
+  },
+  'invite-whatsapp': (el) => {
+    const message = `${inviteText(el.dataset.group)} ${el.dataset.link}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener');
   },
   'paypal-email': async (el) => {
     const to = person(el.dataset.to);
