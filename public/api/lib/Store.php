@@ -228,6 +228,40 @@ final class Store
     }
 
     /** Löst die Verknüpfung des eigenen Kontos mit der Person (die Person bleibt im Event). */
+    /**
+     * Event endgültig löschen – mit allen Teilnehmenden, Ausgaben, Zahlungen und dem Verlauf.
+     * Erlaubt für die Organisator:in des Events und für Admins.
+     */
+    public function deleteEvent(array $event, ?string $actor, bool $isAdmin): void
+    {
+        $role = null;
+        if ($actor !== null) {
+            $stmt = $this->db->prepare('SELECT role FROM fs_event_participants WHERE event_id = ? AND person_id = ?');
+            $stmt->execute([$event['id'], $actor]);
+            $role = $stmt->fetchColumn() ?: null;
+        }
+        if ($role !== 'organizer' && !$isAdmin) {
+            throw new ApiError(403, 'forbidden', 'Nur die Person, die das Event erstellt hat, kann es löschen. Du kannst es stattdessen verlassen.');
+        }
+        $this->db->beginTransaction();
+        try {
+            $persons = $this->db->prepare('SELECT person_id FROM fs_event_participants WHERE event_id = ?');
+            $persons->execute([$event['id']]);
+            $personIds = $persons->fetchAll(PDO::FETCH_COLUMN);
+            // Teilnehmende, Ausgaben (mit Anteilen), Zahlungen und Verlauf hängen per ON DELETE CASCADE am Event.
+            $this->db->prepare('DELETE FROM fs_events WHERE id = ?')->execute([$event['id']]);
+            // Personen, die in keinem anderen Event mehr vorkommen, gleich mit entfernen.
+            $orphan = $this->db->prepare('DELETE FROM fs_persons WHERE id = ? AND NOT EXISTS (SELECT 1 FROM fs_event_participants WHERE person_id = ?)');
+            foreach ($personIds as $pid) {
+                $orphan->execute([$pid, $pid]);
+            }
+            $this->db->commit();
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+    }
+
     public function releasePerson(array $event, string $actor): void
     {
         $this->transaction($event, function () use ($event, $actor) {
