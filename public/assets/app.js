@@ -288,6 +288,13 @@ async function loadEvent({ silent = false } = {}) {
     return applyState(data);
   } catch (error) {
     if (code !== S.code) return false;
+    if (error.code === 'event_not_found') {
+      // Inzwischen gelöscht: gespeicherten Stand und Listeneintrag entfernen
+      try { localStorage.removeItem(`fs.state.${code}`); } catch { /* ignorieren */ }
+      if (S.user) S.user.events = S.user.events.filter((e) => e.code !== code);
+      Object.assign(S, { data: null, dataJson: '', stale: false, loadError: error });
+      return true;
+    }
     if (S.data && silent) S.stale = true;
     else S.loadError = error;
     return true;
@@ -1644,7 +1651,33 @@ function viewPeople() {
     </section>
 
     <p class="note">ℹ️ Alle Teilnehmenden können Ausgaben eintragen, ändern und löschen. Jede Änderung erscheint mit Namen im Verlauf.</p>
+
+    <section class="card section danger-zone" aria-labelledby="danger-heading">
+      <h2 id="danger-heading">Event verlassen oder löschen</h2>
+      ${canDeleteEvent() ? html`
+        <p class="muted small">Löschen entfernt das Event endgültig für alle – mit allen Ausgaben, Zahlungen und dem Verlauf. Das lässt sich nicht rückgängig machen.</p>
+        <button class="btn btn--danger" data-action="delete-event">${icon('trash')} Event löschen</button>` : html`
+        <p class="muted small">Verlassen entfernt das Event nur aus deiner Liste. Dein Name und deine Ausgaben bleiben für die anderen erhalten. Löschen kann nur ${organizerName() ?? 'die Person, die das Event erstellt hat'}.</p>
+        <button class="btn btn--ghost btn--danger-ghost" data-action="leave-event">Event verlassen</button>`}
+    </section>
     ${participants.length ? fab() : ''}`;
+}
+
+/** Darf ich dieses Event löschen? Organisator:in des Events oder Admin. */
+function canDeleteEvent() {
+  return person(getMe(S.code))?.role === 'organizer' || S.user?.role === 'admin';
+}
+const organizerName = () => S.data?.participants.find((p) => p.role === 'organizer')?.name ?? null;
+
+/** Event aus dem lokalen Speicher und der eigenen Liste entfernen und zur Startseite. */
+function forgetEvent(code, message) {
+  S.user.events = S.user.events.filter((e) => e.code !== code);
+  try { localStorage.removeItem(`fs.state.${code}`); } catch { /* ignorieren */ }
+  local.set('fs.states', local.get('fs.states', []).filter((c) => c !== code));
+  if (local.get('fs.lastEvent', null) === code) local.remove('fs.lastEvent');
+  Object.assign(S, { data: null, code: null, dataJson: '' });
+  go('#/');
+  toast(message);
 }
 
 // ---------------------------------------------------------------- Rückmeldungen
@@ -1782,6 +1815,38 @@ const actions = {
     if (!ok) return;
     const result = await mutate('claim_person', { person_id: el.dataset.id }, { success: `Willkommen, ${name}!`, button: el });
     if (result) afterJoin();
+  },
+  'delete-event': async (el) => {
+    const { event, expenses } = S.data;
+    const ok = await confirmDialog({
+      title: `„${event.name}“ endgültig löschen?`,
+      text: `Das Event verschwindet für alle Teilnehmenden – mit ${plural(expenses.length, 'Ausgabe', 'Ausgaben')}, allen Zahlungen und dem Verlauf. Das lässt sich nicht rückgängig machen.`,
+      confirm: 'Endgültig löschen', danger: true,
+    });
+    if (!ok) return;
+    setBusy(el, true, 'Löscht …');
+    try {
+      const code = S.code;
+      const result = await api('delete_event', { body: {}, code });
+      S.user = result.user;
+      forgetEvent(code, `„${event.name}“ wurde gelöscht`);
+    } catch (error) {
+      setBusy(el, false);
+      toast(error.message, 'error');
+    }
+  },
+  'leave-event': async (el) => {
+    const { event } = S.data;
+    const ok = await confirmDialog({ title: `„${event.name}“ verlassen?`, text: 'Das Event verschwindet aus deiner Liste. Dein Name und deine Ausgaben bleiben für die anderen erhalten. Über den Event-Link kannst du jederzeit wieder beitreten.', confirm: 'Verlassen' });
+    if (!ok) return;
+    setBusy(el, true, '…');
+    try {
+      await api('release_person', { body: {}, code: S.code });
+      forgetEvent(S.code, `Du hast „${event.name}“ verlassen`);
+    } catch (error) {
+      setBusy(el, false);
+      toast(error.message, 'error');
+    }
   },
   'switch-person': async () => {
     const name = person(getMe(S.code))?.name ?? '';
