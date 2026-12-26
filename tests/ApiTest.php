@@ -837,6 +837,31 @@ test('Event-Link gilt als Einladung', function () use (&$code, &$ids) {
     assertSame(422, call('register', ['invite' => 'ZZZZ-ZZZZ-ZZZZ', 'name' => 'Paul', 'email' => 'paul@example.test', 'password' => 'geheim-Paul-123'], null, null)['status'], 'falscher Code');
 });
 
+test('Event löschen: nur Organisator:in oder Admin, alles wird entfernt', function () {
+    $created = call('create_event', ['name' => 'Wegwerf-Event', 'participants' => ['Platzhalter-Paul']], null, 'Sam')['body']['data'];
+    $code = $created['code'];
+    call('join_event', [], $code, 'Gina');
+    $state = call('event', null, $code, 'Sam')['body']['data'];
+    $id = array_column($state['participants'], 'id', 'name');
+    call('save_expense', ['amount_cents' => 1000, 'category' => 'essen', 'paid_by' => $id['Sam'], 'participants' => [$id['Sam'], $id['Gina']], 'spent_at' => '2026-12-01T20:00'], $code, 'Sam');
+    call('add_settlement', ['from' => $id['Gina'], 'to' => $id['Sam'], 'amount_cents' => 500], $code, 'Sam');
+
+    $r = call('delete_event', [], $code, 'Gina');
+    assertSame(403, $r['status'], 'normale Teilnehmerin darf nicht löschen');
+    assertSame(200, call('event', null, $code, 'Sam')['status'], 'Event noch da');
+
+    $r = call('delete_event', [], $code, 'Sam');
+    assertSame(200, $r['status']);
+    assertSame(false, in_array('Wegwerf-Event', array_column($r['body']['data']['user']['events'], 'name'), true));
+    assertSame(404, call('event', null, $code, 'Sam')['status'], 'Event weg');
+    assertSame(false, in_array('Wegwerf-Event', array_column(call('me', null, null, 'Gina')['body']['data']['user']['events'], 'name'), true), 'auch bei Gina weg');
+
+    // Admin darf jedes Event löschen, auch ohne Teilnahme
+    $other = call('create_event', ['name' => 'Fremdes Event'], null, 'Gina')['body']['data']['code'];
+    assertSame(200, call('delete_event', [], $other, 'Alex')['status']);
+    assertSame(404, call('event', null, $other, 'Gina')['status']);
+});
+
 test('Methoden und Aktionen', function () use (&$code) {
     global $port, $sessions;
     $raw = file_get_contents("http://127.0.0.1:$port/api/index.php?action=delete_expense", false, stream_context_create(['http' => [

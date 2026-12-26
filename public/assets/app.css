@@ -545,3 +545,5 @@ a.chip { text-decoration: none; }
 .groups { margin: 1rem 0 0.5rem; }
 .groups h3 { margin: 0 0 0.3rem; font-size: 1rem; }
 .groups > p { margin: 0 0 0.6rem; }
+.danger-zone { border-color: var(--danger-soft); }
+.danger-zone h2 { font-size: 1rem; margin-top: 0; }

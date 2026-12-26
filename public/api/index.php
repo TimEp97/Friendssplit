@@ -192,6 +192,12 @@ try {
         Http::ok(['person_id' => $personId, 'state' => $store->state($store->requireEvent($event['access_code']), $personId)]);
     }
 
+    if ($action === 'delete_event') {
+        requirePost($method);
+        $store->deleteEvent($event, $actor, $user['role'] === 'admin');
+        Http::ok(['deleted' => true, 'user' => $auth->profile($user)]);
+    }
+
     if ($actor === null) {
         throw new ApiError(403, 'not_member', 'Du nimmst an diesem Event noch nicht teil. Tritt zuerst bei.');
     }

@@ -10,6 +10,7 @@ Mobile-first Web-App, mit der eine Freundesgruppe gemeinsame Ausgaben für einen
 - Automatische, centgenaue Aufteilung, Salden je Person und ein Ausgleichsplan („Sam zahlt Alex 20,00 €“)
 - **PayPal:** Jede Person trägt einmal im Profil ihre **PayPal-E-Mail-Adresse** ein (oder einen PayPal.me-Link). In der Abrechnung kopiert ein Button die Adresse und öffnet PayPal „Geld senden“. Bei PayPal.me ist der Betrag schon eingetragen
 - Zahlungen als erledigt markieren (und zurücknehmen), Verlauf aller Änderungen
+- **Events löschen oder verlassen:** Die Person, die ein Event erstellt hat (und Admins), kann es unter *Teilnehmende* endgültig löschen, mit allen Ausgaben, Zahlungen und dem Verlauf. Alle anderen können es verlassen: Dann verschwindet es nur aus ihrer Liste, ihr Name und ihre Ausgaben bleiben für die anderen erhalten.
 - **Abrechnung abschließen:** sperrt die Ausgaben und erzeugt ein **PDF** mit allen Infos und PayPal-QR-Codes. Das PDF lässt sich teilen oder speichern, die Zusammenfassung mit PayPal-Links per **WhatsApp** senden
 - Alle Daten zentral in MySQL; Änderungen anderer erscheinen automatisch (Aktualisierung alle 15 s und beim Zurückkehren in den Tab)
 
@@ -213,6 +214,7 @@ Aufgebaut wie in der Reiseapp:
 | `delete_expense` | POST | Ausgabe löschen (`id` + `version`) |
 | `add_settlement` / `delete_settlement` | POST | Ausgleichszahlung als erledigt markieren bzw. zurücknehmen |
 | `close_event` / `reopen_event` | POST | Abrechnung abschließen (Ausgaben gesperrt) bzw. wieder öffnen |
+| `delete_event` | POST | Event endgültig löschen (nur Organisator:in oder Admin) |
 
 Jede Änderung antwortet mit dem neuen Gesamtzustand. Fehler kommen als `{ ok: false, error: { code, message, fields? } }` mit passendem HTTP-Status (404, 409, 422, …).
 
