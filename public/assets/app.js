@@ -306,7 +306,9 @@ async function loadEvent({ silent = false } = {}) {
 /** Aktuellen Stand nachladen, nachdem der gespeicherte schon angezeigt wird. */
 async function refreshEvent(route) {
   const changed = await loadEvent({ silent: true });
-  if (!changed || S.route !== route || !S.data) return;
+  if (S.route !== route) return;
+  if (!S.data) { render(); return; } // z. B. inzwischen gelöscht → „Event nicht gefunden“
+  if (!changed) return;
   const me = person(getMe(S.code));
   if (route.name === 'wer' && me) location.replace(eventPath());
   else if (route.name !== 'wer' && !me) { S.afterPick = location.hash; location.replace(eventPath('wer')); }
@@ -2605,6 +2607,7 @@ async function refresh() {
   if (!['ausgaben', 'abrechnung', 'personen', 'wer'].includes(S.route.name)) return;
   const wasStale = S.stale;
   const changed = await loadEvent({ silent: true });
+  if (!S.data) { render(); return; } // Event wurde inzwischen gelöscht
   if (changed || wasStale !== S.stale) {
     if (S.route.name !== 'wer' && !person(getMe(S.code))) { onRoute(); return; }
     render();
