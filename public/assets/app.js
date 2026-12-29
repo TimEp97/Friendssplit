@@ -252,6 +252,7 @@ const S = {
   friends: null, // { friends, incoming, outgoing } vom Server
   invites: null,
   permanentInvite: null, // fester Einladungslink (läuft nicht ab)
+  friendPicker: null, // { id, codes } – Freundin, die gerade zu Events hinzugefügt wird
   search: { q: '', results: [] },
   adminUsers: null,
   createFriends: new Set(), // im Formular „Neues Event“ ausgewählte Freund:innen
@@ -981,9 +982,20 @@ function viewFriends() {
       <h2 id="friends-heading">Deine Freunde (${f.friends.length})</h2>
       ${f.friends.length === 0 ? html`<p class="muted">Noch keine Freunde. Lade jemanden ein oder suche unten nach Namen.</p>` : html`
       <ul class="list">${f.friends.map((p) => html`
-        <li class="card person-row">${avatar(p.id, p.name)}<span class="person-row__name">${p.name}${p.paypal ? html` <span class="paypal-chip paypal-chip--set">✓ PayPal</span>` : ''}</span>
-          <button class="btn-icon btn-icon--danger" data-action="friend-remove" data-id="${p.id}" data-name="${p.name}" data-kind="remove" aria-label="Freundschaft mit ${p.name} beenden" title="Entfernen">${icon('trash')}</button></li>`)}</ul>`}
+        <li class="card friend">
+          <div class="person-row">${avatar(p.id, p.name)}<span class="person-row__name">${p.name}${p.paypal ? html` <span class="paypal-chip paypal-chip--set">✓ PayPal</span>` : ''}</span>
+            <button class="btn btn--small ${S.friendPicker?.id === p.id ? 'btn--primary' : ''}" data-action="friend-events" data-id="${p.id}" aria-expanded="${S.friendPicker?.id === p.id}">${icon('plus')} Zu Event</button>
+            <button class="btn-icon btn-icon--danger" data-action="friend-remove" data-id="${p.id}" data-name="${p.name}" data-kind="remove" aria-label="Freundschaft mit ${p.name} beenden" title="Entfernen">${icon('trash')}</button></div>
+          ${S.friendPicker?.id === p.id ? friendEventPicker(p) : ''}
+        </li>`)}</ul>`}
       ${f.outgoing.length ? html`<p class="muted small">Angefragt: ${f.outgoing.map((p, i) => html`${i ? ', ' : ''}${p.name} <button class="linkish" data-action="friend-remove" data-id="${p.id}" data-kind="cancel">zurückziehen</button>`)}</p>` : ''}
+    </section>
+
+    <section class="card section" aria-labelledby="search-heading">
+      <h2 id="search-heading">Freunde finden</h2>
+      <div class="field"><label for="f-search">Name suchen</label>
+        <input id="f-search" type="search" value="${S.search.q}" autocomplete="off" placeholder="mind. 2 Buchstaben" aria-describedby="search-results"></div>
+      <ul class="list" id="search-results" aria-live="polite">${searchResults(statusLabel)}</ul>
     </section>
 
     <section class="card section invite-card" aria-labelledby="invite-heading">
@@ -1041,17 +1053,24 @@ function viewFriends() {
             <button class="btn btn--small" data-action="invite-share" data-link="${i.link}">${icon('share')} Teilen</button>` : ''}
             <button class="btn-icon btn-icon--danger" data-action="invite-delete" data-code="${i.code}" aria-label="Einladung ${i.code} löschen" title="Löschen">${icon('trash')}</button>
           </div></li>`)}</ul>` : ''}
-    </section>
-
-    <section class="card section" aria-labelledby="search-heading">
-      <h2 id="search-heading">Freunde finden</h2>
-      <div class="field"><label for="f-search">Name suchen</label>
-        <input id="f-search" type="search" value="${S.search.q}" autocomplete="off" placeholder="mind. 2 Buchstaben" aria-describedby="search-results"></div>
-      <ul class="list" id="search-results" aria-live="polite">${searchResults(statusLabel)}</ul>
     </section>`;
 }
 
 /** Einladungen mit Ablaufdatum (der Dauerlink steht separat oben). */
+/** Liste meiner Events unter einer Freundin: „✓ dabei“ oder „Hinzufügen“. */
+function friendEventPicker(friend) {
+  const events = S.user.events ?? [];
+  const codes = S.friendPicker.codes;
+  if (!events.length) return html`<p class="muted small friend__events">Du hast noch keine Events. <a href="#/neu">Neues Event erstellen</a> – dort kannst du ${friend.name} gleich auswählen.</p>`;
+  if (!codes) return html`<p class="muted small friend__events"><span class="spinner" aria-hidden="true"></span> Events werden geladen …</p>`;
+  return html`<ul class="friend__events">${events.map((e) => html`
+    <li><span><strong>${e.name}</strong>${e.date ? html` <span class="muted small">${formatDate(e.date)}</span>` : ''}</span>
+      ${codes.includes(e.code)
+        ? html`<span class="badge badge--soft">✓ dabei</span>`
+        : html`<button class="btn btn--small" data-action="add-friend-to-event" data-id="${friend.id}" data-name="${friend.name}" data-code="${e.code}" data-event="${e.name}">Hinzufügen</button>`}
+    </li>`)}</ul>`;
+}
+
 const groupInvites = () => (S.invites ?? []).filter((i) => i.kind === 'group');
 const singleInvites = () => (S.invites ?? []).filter((i) => i.kind !== 'group' && !i.permanent);
 
@@ -1959,6 +1978,30 @@ const actions = {
       render();
       toast('Einladung gelöscht');
     } catch (error) { toast(error.message, 'error'); }
+  },
+  'friend-events': async (el) => {
+    const id = el.dataset.id;
+    if (S.friendPicker?.id === id) { S.friendPicker = null; render(); return; }
+    S.friendPicker = { id, codes: null };
+    render();
+    try {
+      const { codes } = await api('friend_events', { params: { id } });
+      if (S.friendPicker?.id === id) { S.friendPicker.codes = codes; render(); }
+    } catch (error) { toast(error.message, 'error'); S.friendPicker = null; render(); }
+  },
+  'add-friend-to-event': async (el) => {
+    const { id, name, code, event } = el.dataset;
+    setBusy(el, true, '…');
+    try {
+      await api('add_friends', { body: { friends: [id] }, code });
+      try { localStorage.removeItem(`fs.state.${code}`); } catch { /* gespeicherten Stand neu laden lassen */ }
+      if (S.friendPicker?.id === id) S.friendPicker.codes = [...(S.friendPicker.codes ?? []), code];
+      render();
+      toast(`${name} ist jetzt bei „${event}“ dabei`);
+    } catch (error) {
+      setBusy(el, false);
+      toast(error.code === 'not_member' ? `Du bist bei „${event}“ nicht mehr dabei.` : error.message, 'error');
+    }
   },
   'add-friend': async (el) => {
     await mutate('add_friends', { friends: [el.dataset.id] }, { success: `${el.dataset.name} ist jetzt dabei`, button: el });

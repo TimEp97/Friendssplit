@@ -278,6 +278,25 @@ final class Social
             ->execute([$user['id'], $otherId, $otherId, $user['id']]);
     }
 
+    /**
+     * Event-Codes meiner Events, in denen die befreundete Person schon mit ihrem Konto dabei ist.
+     * @param array<string,mixed> $user
+     * @return array<int,string>
+     */
+    public function sharedEventCodes(array $user, string $friendId): array
+    {
+        if (!$this->areFriends($user['id'], $friendId)) {
+            throw new ApiError(422, 'not_friends', 'Ihr seid (noch) keine Freunde.');
+        }
+        $stmt = $this->db->prepare(
+            'SELECT DISTINCT e.access_code FROM fs_events e
+             JOIN fs_event_participants a ON a.event_id = e.id JOIN fs_persons pa ON pa.id = a.person_id AND pa.auth_user_id = ?
+             JOIN fs_event_participants b ON b.event_id = e.id JOIN fs_persons pb ON pb.id = b.person_id AND pb.auth_user_id = ?'
+        );
+        $stmt->execute([$user['id'], $friendId]);
+        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     public function areFriends(string $a, string $b): bool
     {
         $stmt = $this->db->prepare(

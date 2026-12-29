@@ -104,8 +104,9 @@ Aufgebaut wie in der Reiseapp:
 - **Passwort vergessen:** Link per E-Mail (60 Minuten gültig, nur einmal nutzbar). Ein neues Passwort meldet alle anderen Geräte ab.
 - **Freunde:** Suche nach Namen (ab 2 Buchstaben), Anfrage schicken, annehmen, ablehnen, zurückziehen, Freundschaft beenden. Fragen sich zwei gegenseitig an, sind sie sofort befreundet. Freunde sehen nur Namen, nie die E-Mail-Adresse.
 - **Freunde ins Event holen:**
-  - beim Erstellen des Events, oder
-  - später unter *Teilnehmende → Freunde dazuholen*.
+  - beim Erstellen des Events,
+  - später unter *Teilnehmende → Freunde dazuholen*, oder
+  - auf der Freunde-Seite über **„+ Zu Event“** bei der Freundin: Das zeigt alle eigenen Events mit „✓ dabei“ oder „Hinzufügen“.
 
   Das Event erscheint sofort in ihrer Liste. Gibt es schon einen Platzhalter mit demselben Namen, wird er mit dem Konto verknüpft, samt der Ausgaben.
 - **Profil:**
@@ -199,6 +200,7 @@ Aufgebaut wie in der Reiseapp:
 | `change_email` / `confirm_email_change` | POST | Neue E-Mail-Adresse anfordern (mit Passwort) und per Link bestätigen |
 | `change_password` / `delete_account` | POST | Passwort ändern bzw. Konto löschen (jeweils mit aktuellem Passwort) |
 | `friends` / `search` | GET | Freunde, eingehende und ausgehende Anfragen / Suche nach Namen (`q`) |
+| `friend_events` | GET | Codes der eigenen Events, in denen die befreundete Person (`id`) schon dabei ist |
 | `friend_request` / `friend_accept` / `friend_remove` | POST | Anfragen, annehmen, ablehnen/zurückziehen/beenden (`id`) |
 | `invites` / `invite_create` / `invite_delete` | GET / POST | Eigene Einladungen (`kind`: personal/group/single); neu: `note` und `group: true` = Gruppenlink ohne Ablauf und Limit, sonst Einmal-Link; löschen (`code`) |
 | `invite_permanent` | POST | Eigener Dauer-Einladungslink (wird beim ersten Aufruf angelegt; `renew: true` ersetzt ihn) |
