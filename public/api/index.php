@@ -113,6 +113,7 @@ try {
         'me'      => fn () => ['user' => $auth->profile($user)],
         'friends' => fn () => $social->friends($user),
         'search'  => fn () => ['results' => $social->search($user, is_string($_GET['q'] ?? null) ? $_GET['q'] : '')],
+        'friend_events' => fn () => ['codes' => $social->sharedEventCodes($user, is_string($_GET['id'] ?? null) ? $_GET['id'] : '')],
         'invites' => fn () => ['invites' => $social->invites($user)],
         'admin_users' => function () use ($auth, $social) { $auth->requireAdmin(); return ['users' => $social->adminUsers()]; },
     ];

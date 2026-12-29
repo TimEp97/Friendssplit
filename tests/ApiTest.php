@@ -862,6 +862,18 @@ test('Event löschen: nur Organisator:in oder Admin, alles wird entfernt', funct
     assertSame(404, call('event', null, $other, 'Gina')['status']);
 });
 
+test('Freund:in direkt zu eigenen Events hinzufügen', function () {
+    $gina = call('me', null, null, 'Gina')['body']['data']['user']['id'];
+    $eve = call('me', null, null, 'Eve')['body']['data']['user']['id'];
+    $a = call('create_event', ['name' => 'Kino'], null, 'Sam')['body']['data']['code'];
+    $b = call('create_event', ['name' => 'Bowling'], null, 'Sam')['body']['data']['code'];
+    $codes = fn () => call('friend_events&id=' . $gina, null, null, 'Sam')['body']['data']['codes'];
+    assertSame([], array_values(array_intersect($codes(), [$a, $b])));
+    assertSame(200, call('add_friends', ['friends' => [$gina]], $b, 'Sam')['status']);
+    assertSame([$b], array_values(array_intersect($codes(), [$a, $b])), 'Gina nur im Bowling');
+    assertSame(422, call('friend_events&id=' . $eve, null, null, 'Sam')['status'], 'nur für Freunde');
+});
+
 test('Methoden und Aktionen', function () use (&$code) {
     global $port, $sessions;
     $raw = file_get_contents("http://127.0.0.1:$port/api/index.php?action=delete_expense", false, stream_context_create(['http' => [
